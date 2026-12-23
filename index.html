@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Screenshot Beautifier: frame it, download the PNG</title>
+<meta name="description" content="Drop in a screenshot, pick a backdrop, frame it, download a polished PNG. Runs entirely in your browser. Made by Shivanshu.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Hallmark · genre: modern-minimal · theme: console (graphite) · redesign of screenshot-beautifier
+     Unslop passes: spacing, color, icons, copy, type, layout, details, motion
+     Signature: crop-mark corners on the stage; the framed shot is the one bright element */
+  :root{
+    color-scheme: dark;
+    --paper:oklch(17% 0.008 250); --paper-2:oklch(21% 0.009 250); --paper-3:oklch(13.5% 0.007 250);
+    --ink:oklch(95% 0.005 250); --ink-2:oklch(83% 0.008 250); --muted:oklch(71% 0.01 250);
+    --rule:oklch(31% 0.01 250); --rule-2:oklch(42% 0.012 250);
+    --accent:oklch(82% 0.15 80); --accent-ink:oklch(18% 0.04 75); --accent-soft:oklch(29% 0.05 80);
+    --cool:oklch(77% 0.12 245); --cool-soft:oklch(29% 0.05 245);
+    --font:"Host Grotesk",ui-sans-serif,system-ui,sans-serif;
+    --mono:"Atkinson Hyperlegible Mono",ui-monospace,monospace;
+    --on-swatch:oklch(98% 0.005 250);
+    --ease:cubic-bezier(0.22,1,0.36,1);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;overflow-x:clip}
+  body{font-family:var(--font);background:var(--paper);color:var(--ink);
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+    -webkit-tap-highlight-color:transparent;font-size:16px;line-height:1.55}
+  button{font:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  ::selection{background:color-mix(in oklab,var(--accent) 30%,transparent)}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 24px 112px}
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;
+    padding:16px 0;border-bottom:1px solid var(--rule)}
+  .wordmark{font-size:17px;font-weight:500;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+  .wordmark .mark{width:14px;height:14px;border:2px solid var(--accent);border-radius:3px;flex:0 0 auto}
+  .topbar .by{color:var(--muted);font-size:14px}
+  .topbar .by b{color:var(--ink-2);font-weight:500}
+  header.intro{max-width:640px;padding:40px 0 28px}
+  header.intro h1{text-wrap:balance;font-size:clamp(36px,5vw,56px);line-height:1.04;margin:0 0 12px;font-weight:500;letter-spacing:-.03em;overflow-wrap:break-word}
+  header.intro p{margin:0;color:var(--ink-2);font-size:18px;line-height:1.5;max-width:34rem}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
+  @media (min-width:960px){
+    .layout{grid-template-columns:minmax(0,1fr) 384px}
+    .preview-col{position:sticky;top:24px}
+    .wrap{padding-bottom:48px}
+  }
+  .stage{position:relative;border-radius:10px;background:var(--paper-3);
+    border:1px solid var(--rule);padding:28px;display:flex;align-items:center;justify-content:center;
+    min-height:320px;overflow:hidden}
+  .stage::before,.stage::after{content:"";position:absolute;width:18px;height:18px;pointer-events:none}
+  .stage::before{top:10px;left:10px;border-top:2px solid var(--accent);border-left:2px solid var(--accent)}
+  .stage::after{bottom:10px;right:10px;border-bottom:2px solid var(--accent);border-right:2px solid var(--accent)}
+  .stage.dragging{outline:2px dashed var(--accent);outline-offset:-12px}
+  .stage canvas{max-width:100%;height:auto;display:block;border-radius:4px}
+  .stage-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;color:var(--muted);font-size:14px}
+  .chip{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:4px;
+    border:1px solid var(--rule);background:var(--paper-2);max-width:100%}
+  .chip b{color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip .measured{font-family:var(--mono);font-size:14px;color:var(--cool);font-variant-numeric:tabular-nums}
+  .drop-hint{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    background:color-mix(in srgb,var(--paper-3) 82%,transparent);
+    font-size:20px;font-weight:500;color:var(--accent);pointer-events:none;text-align:center;padding:20px}
+  .stage.dragging .drop-hint{display:flex}
+  .controls{display:flex;flex-direction:column;background:var(--paper-2);
+    border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+  .card{padding:20px;border-bottom:1px solid var(--rule)}
+  .card h2{font-size:16px;margin:0 0 4px;font-weight:500;display:flex;align-items:center;gap:8px}
+  .card h2 .step{flex:0 0 auto;width:24px;height:24px;border-radius:6px;background:var(--accent-soft);
+    color:var(--accent);display:grid;place-items:center;font-size:13px;font-weight:500;
+    font-family:var(--mono)}
+  .card .sub{margin:0 0 16px 32px;color:var(--muted);font-size:14px;line-height:1.5}
+  .btn-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btn{min-height:48px;border-radius:6px;border:1px solid var(--rule-2);background:var(--paper-2);
+    color:var(--ink);font-weight:500;font-size:15px;padding:12px;
+    display:flex;align-items:center;justify-content:center;gap:8px;text-align:center;
+    transition:background-color 150ms var(--ease),transform 150ms var(--ease)}
+  .btn:hover{background:var(--paper-3)}
+  .btn:active{transform:scale(.98)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .btn.primary:hover{background:color-mix(in oklab,var(--accent) 88%,white)}
+  .btn svg{flex:0 0 auto}
+  .paste-note{margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
+  kbd{font-family:var(--mono);font-size:12.5px;background:var(--paper-3);border:1px solid var(--rule);
+    border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--ink-2)}
+  .swatch-label{font-size:14px;font-weight:500;color:var(--muted);margin:16px 0 8px}
+  .swatch-label:first-of-type{margin-top:0}
+  .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  @media (max-width:420px){.swatches{grid-template-columns:repeat(5,1fr)}}
+  .swatch{position:relative;aspect-ratio:1/1;min-height:48px;border-radius:8px;
+    border:1px solid var(--rule);padding:0;transition:transform 150ms var(--ease)}
+  .swatch:hover{transform:translateY(-1px)}
+  .swatch[aria-pressed="true"]{box-shadow:0 0 0 2px var(--paper-2),0 0 0 4px var(--accent)}
+  .swatch .tick{position:absolute;inset:0;display:none;place-items:center;color:var(--on-swatch);
+    filter:drop-shadow(0 1px 3px rgba(0,0,0,.55));font-size:20px;font-weight:500}
+  .swatch[aria-pressed="true"] .tick{display:grid}
+  .swatch.custom{background:conic-gradient(#f87171,#fbbf24,#34d399,#38bdf8,#a78bfa,#f87171)}
+  .swatch.custom .plus{position:absolute;inset:0;display:grid;place-items:center;color:var(--on-swatch);font-size:24px;font-weight:500;filter:drop-shadow(0 1px 3px rgba(0,0,0,.55))}
+  .swatch.custom[aria-pressed="true"] .plus{display:none}
+  .bg-name{margin:12px 0 0;font-size:14px;color:var(--muted)}
+  .bg-name b{color:var(--ink);font-weight:500}
+  .slider-row{margin-top:8px}
+  .slider-head{display:flex;justify-content:space-between;align-items:baseline}
+  .slider-head label{font-weight:500;font-size:15px}
+  .slider-head output{font-family:var(--mono);color:var(--cool);font-size:14px;font-variant-numeric:tabular-nums}
+  input[type="range"]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;margin:0;cursor:pointer}
+  input[type="range"]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--rule)}
+  input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:6px;
+    background:var(--accent);border:2px solid var(--paper-2);margin-top:-9px}
+  input[type="range"]::-moz-range-track{height:4px;border-radius:2px;background:var(--rule)}
+  input[type="range"]::-moz-range-thumb{width:18px;height:18px;border-radius:6px;background:var(--accent);border:2px solid var(--paper-2)}
+  .aspect-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .aspect{min-height:64px;border-radius:6px;border:1px solid var(--rule);background:var(--paper-3);
+    color:var(--muted);font-weight:500;font-size:14px;padding:8px 4px;font-family:var(--mono);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+    transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+  .aspect .shape{border:2px solid currentColor;border-radius:2px;display:block}
+  .aspect[aria-pressed="true"]{background:var(--cool-soft);border-color:var(--cool);color:var(--cool)}
+  .aspect:active{transform:scale(.98)}
+  .download-bar{position:fixed;left:0;right:0;bottom:0;z-index:20;
+    padding:12px 16px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    background:color-mix(in srgb,var(--paper) 92%,transparent);border-top:1px solid var(--rule)}
+  .download-inner{max-width:1280px;margin:0 auto;display:flex;gap:12px;align-items:center}
+  .download-btn{flex:1;min-height:56px;border:1px solid var(--accent);border-radius:6px;
+    background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:500;
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    transition:background-color 150ms var(--ease),transform 150ms var(--ease)}
+  .download-btn:hover{background:color-mix(in oklab,var(--accent) 88%,white)}
+  .download-btn:active{transform:scale(.985)}
+  .download-note{color:var(--muted);font-size:14px;line-height:1.4;max-width:230px}
+  @media (max-width:640px){.download-note{display:none}}
+  @media (min-width:960px){
+    .download-bar{position:static;padding:20px;background:var(--paper-2);border-top:none}
+    .download-inner{flex-direction:column;align-items:stretch}
+    .download-note{max-width:none;text-align:center}
+  }
+  footer.colophon{margin-top:40px;padding-top:16px;border-top:1px solid var(--rule);
+    color:var(--muted);font-size:14px;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+  footer.colophon b{color:var(--ink-2);font-weight:500}
+  .toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,12px);z-index:30;
+    background:var(--ink);color:var(--paper-3);font-weight:500;font-size:15px;
+    padding:12px 16px;border-radius:6px;opacity:0;pointer-events:none;
+    transition:opacity 180ms var(--ease),transform 180ms var(--ease);
+    max-width:calc(100vw - 32px);text-align:center}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (min-width:960px){.toast{bottom:32px}}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span class="wordmark"><span class="mark" aria-hidden="true"></span>Screenshot Beautifier</span>
+    <span class="by">Made by <b>Shivanshu</b></span>
+  </div>
+  <header class="intro">
+    <h1>Frame a screenshot worth posting.</h1>
+    <p>Drop it in, pick a backdrop, download the PNG. Nothing is uploaded.</p>
+  </header>
+
+  <div class="layout">
+    <div class="preview-col">
+      <div class="stage" id="stage">
+        <canvas id="preview" width="1600" height="1100" role="img" aria-label="Live preview of your beautified screenshot"></canvas>
+        <div class="drop-hint">Drop your screenshot here</div>
+      </div>
+      <div class="stage-meta">
+        <span class="chip">Image&nbsp;<b id="imgName">Sample dashboard</b></span>
+        <span class="chip">Export&nbsp;<span class="measured" id="exportSize">—</span></span>
+        <span class="chip"><span class="measured">PNG</span></span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <section class="card" aria-labelledby="h-image">
+        <h2 id="h-image"><span class="step">1</span>Your screenshot</h2>
+        <p class="sub">Upload, drag onto the preview, or paste. The image never leaves this device.</p>
+        <div class="btn-row">
+          <button class="btn primary" id="uploadBtn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0 4.5 4.5M12 4 7.5 8.5"/><path d="M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/></svg>
+            Upload image
+          </button>
+          <button class="btn" id="sampleBtn" type="button">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5 3.5 3.5L17 12l3 3.5"/></svg>
+            Use sample
+          </button>
+        </div>
+        <p class="paste-note">Copy any image, then press <kbd>Ctrl</kbd> + <kbd>V</kbd> (or <kbd>⌘</kbd> + <kbd>V</kbd>) anywhere on this page.</p>
+        <input class="sr-only" type="file" id="fileInput" accept="image/*" aria-label="Choose a screenshot image">
+      </section>
+
+      <section class="card" aria-labelledby="h-bg">
+        <h2 id="h-bg"><span class="step">2</span>Background</h2>
+        <p class="sub">The backdrop is the colour in the export. The tool around it stays quiet.</p>
+        <p class="swatch-label">Gradients</p>
+        <div class="swatches" id="gradientSwatches"></div>
+        <p class="swatch-label">Solids</p>
+        <div class="swatches" id="solidSwatches"></div>
+        <p class="bg-name">Selected: <b id="bgName">Sunset</b></p>
+        <input class="sr-only" type="color" id="customColor" value="#f5b83d" aria-label="Pick a custom background colour">
+      </section>
+
+      <section class="card" aria-labelledby="h-frame">
+        <h2 id="h-frame"><span class="step">3</span>Frame</h2>
+        <p class="sub">Space around the shot, its corners, and the shadow under it.</p>
+        <div class="slider-row">
+          <div class="slider-head"><label for="padding">Padding</label><output id="paddingOut" for="padding">9%</output></div>
+          <input type="range" id="padding" min="0" max="24" step="1" value="9">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="radius">Corner radius</label><output id="radiusOut" for="radius">28</output></div>
+          <input type="range" id="radius" min="0" max="60" step="1" value="28">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="shadow">Shadow</label><output id="shadowOut" for="shadow">55</output></div>
+          <input type="range" id="shadow" min="0" max="100" step="1" value="55">
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="h-size">
+        <h2 id="h-size"><span class="step">4</span>Output size</h2>
+        <p class="sub">Auto keeps your screenshot’s shape. Fixed sizes crop the canvas, never your image.</p>
+        <div class="aspect-grid" id="aspectGrid">
+          <button class="aspect" type="button" data-aspect="auto" aria-pressed="true"><span class="shape" style="width:30px;height:22px;border-style:dashed"></span>Auto</button>
+          <button class="aspect" type="button" data-aspect="16:9" aria-pressed="false"><span class="shape" style="width:34px;height:19px"></span>16:9</button>
+          <button class="aspect" type="button" data-aspect="4:5" aria-pressed="false"><span class="shape" style="width:24px;height:30px"></span>4:5</button>
+          <button class="aspect" type="button" data-aspect="1:1" aria-pressed="false"><span class="shape" style="width:27px;height:27px"></span>1:1</button>
+        </div>
+      </section>
+
+      <div class="download-bar">
+        <div class="download-inner">
+          <button class="download-btn" id="downloadBtn" type="button">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12m0 0 4.5-4.5M12 16 7.5 11.5"/><path d="M4 17v2a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-2"/></svg>
+            Download PNG
+          </button>
+          <span class="download-note">Rendered in your browser. Nothing is uploaded.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <footer class="colophon">
+    <span><b>Screenshot Beautifier</b> — made by Shivanshu</span>
+    <span>Your image stays on this device</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var GRADIENTS = [
+    {id:"sunset",  name:"Sunset",   colors:["#f97316","#ec4899","#7c3aed"], angle:135},
+    {id:"ocean",   name:"Ocean",    colors:["#0ea5e9","#2563eb","#1e1b4b"], angle:140},
+    {id:"aurora",  name:"Aurora",   colors:["#34d399","#0ea5e9","#6366f1"], angle:125},
+    {id:"grape",   name:"Grape",    colors:["#a855f7","#6d28d9","#312e81"], angle:150},
+    {id:"peach",   name:"Peach",    colors:["#fde68a","#fca5a5","#f472b6"], angle:130},
+    {id:"mint",    name:"Mint Sky", colors:["#a7f3d0","#67e8f9","#93c5fd"], angle:120},
+    {id:"ember",   name:"Ember",    colors:["#facc15","#f97316","#dc2626"], angle:145},
+    {id:"lagoon",  name:"Lagoon",   colors:["#2dd4bf","#0891b2","#164e63"], angle:135},
+    {id:"rose",    name:"Rosewood", colors:["#fda4af","#e11d48","#881337"], angle:140},
+    {id:"lime",    name:"Lime Punch",colors:["#d9f99d","#4ade80","#15803d"], angle:125},
+    {id:"dusk",    name:"Dusk",     colors:["#fbbf24","#b45309","#292524"], angle:150},
+    {id:"neon",    name:"Neon Night",colors:["#22d3ee","#818cf8","#e879f9"], angle:130}
+  ];
+  var SOLIDS = [
+    {id:"ink",    name:"Ink",    color:"#14161c"},
+    {id:"slate",  name:"Slate",  color:"#475569"},
+    {id:"white",  name:"White",  color:"#ffffff"},
+    {id:"mist",   name:"Mist",   color:"#e8ecf3"},
+    {id:"violet", name:"Violet", color:"#6c3df4"},
+    {id:"teal",   name:"Teal",   color:"#0f766e"},
+    {id:"coral",  name:"Coral",  color:"#f2604c"},
+    {id:"sand",   name:"Sand",   color:"#e7d8bd"},
+    {id:"forest", name:"Forest", color:"#1d3b2a"},
+    {id:"navy",   name:"Navy",   color:"#16264d"},
+    {id:"blush",  name:"Blush",  color:"#f6cdd3"}
+  ];
+
+  var state = {
+    bg: GRADIENTS[0],          // selected background object
+    customColor: "#f5b83d",
+    padding: 9, radius: 28, shadow: 55,
+    aspect: "auto",
+    source: null,              // canvas or Image
+    sourceName: "Sample dashboard"
+  };
+
+  var canvas = document.getElementById("preview");
+  var ctx = canvas.getContext("2d");
+  var stage = document.getElementById("stage");
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600);
+  }
+
+  function rr(c,x,y,w,h,r){
+    r = Math.max(0, Math.min(r, w/2, h/2));
+    c.beginPath();
+    c.moveTo(x+r,y);
+    c.lineTo(x+w-r,y); c.arcTo(x+w,y,x+w,y+r,r);
+    c.lineTo(x+w,y+h-r); c.arcTo(x+w,y+h,x+w-r,y+h,r);
+    c.lineTo(x+r,y+h); c.arcTo(x,y+h,x,y+h-r,r);
+    c.lineTo(x,y+r); c.arcTo(x,y,x+r,y,r);
+    c.closePath();
+  }
+
+  /* ---------- Built-in sample mock (drawn, so it works instantly) ---------- */
+  function makeSample(){
+    var c = document.createElement("canvas");
+    c.width = 1280; c.height = 800;
+    var g = c.getContext("2d");
+    var F = '"Host Grotesk",system-ui,sans-serif';
+
+    g.fillStyle = "#f7f8fb"; g.fillRect(0,0,1280,800);
+
+    // Sidebar
+    g.fillStyle = "#151826"; g.fillRect(0,0,252,800);
+    g.fillStyle = "#f5b83d"; rr(g,28,30,40,40,10); g.fill();
+    g.strokeStyle = "#1a1405"; g.lineWidth = 3; rr(g,39,41,18,18,3); g.stroke();
+    g.font = "700 21px "+F; g.fillText("Shipboard",82,58);
+    var nav = ["Overview","Deploys","Analytics","Users","Settings"];
+    for(var i=0;i<nav.length;i++){
+      var y = 122 + i*56;
+      if(i===0){ g.fillStyle = "rgba(245,184,61,.18)"; rr(g,18,y-30,216,46,12); g.fill(); }
+      g.fillStyle = i===0 ? "#f5b83d" : "#8b93a7";
+      g.beginPath(); g.arc(44,y-7,6,0,Math.PI*2); g.fill();
+      g.font = (i===0?"700":"500")+" 19px "+F;
+      g.fillStyle = i===0 ? "#ffffff" : "#a7adbd";
+      g.fillText(nav[i],66,y);
+    }
+    g.fillStyle = "rgba(255,255,255,.08)"; rr(g,18,636,216,128,16); g.fill();
+    g.fillStyle = "#fff"; g.font = "700 18px "+F; g.fillText("Usage",38,672);
+    g.fillStyle = "#8b93a7"; g.font = "500 15px "+F; g.fillText("82% of monthly builds",38,698);
+    g.fillStyle = "rgba(255,255,255,.14)"; rr(g,38,714,176,10,5); g.fill();
+    g.fillStyle = "#34d399"; rr(g,38,714,144,10,5); g.fill();
+
+    // Top bar
+    g.fillStyle = "#ffffff"; g.fillRect(252,0,1028,78);
+    g.fillStyle = "#e6e9f0"; g.fillRect(252,77,1028,1);
+    ["#f87171","#fbbf24","#34d399"].forEach(function(col,i){
+      g.fillStyle = col; g.beginPath(); g.arc(288+i*30,39,8,0,Math.PI*2); g.fill();
+    });
+    g.fillStyle = "#eef0f5"; rr(g,420,20,380,38,10); g.fill();
+    g.fillStyle = "#8b93a7"; g.font = "500 16px "+F; g.fillText("shipboard.app/overview",442,45);
+    g.fillStyle = "#f5b83d"; rr(g,1086,18,158,42,10); g.fill();
+    g.fillStyle = "#1a1405"; g.font = "500 17px "+F; g.fillText("+  New deploy",1112,46);
+
+    // Heading
+    g.fillStyle = "#14161c"; g.font = "800 38px "+F; g.fillText("Good evening, builder",300,148);
+    g.fillStyle = "#6b7280"; g.font = "500 19px "+F;
+    g.fillText("Everything shipped cleanly today. Here's the pulse of your project.",300,182);
+
+    // Stat cards
+    var stats = [
+      ["Active users","24,806","+12.4% vs last week","#b45309"],
+      ["Deploys today","318","+8.1% vs yesterday","#2563eb"],
+      ["Uptime","99.99%","last 30 days","#059669"]
+    ];
+    stats.forEach(function(s,i){
+      var x = 300 + i*316;
+      g.fillStyle = "#ffffff"; rr(g,x,216,292,132,18); g.fill();
+      g.strokeStyle = "#e6e9f0"; g.lineWidth = 1.5; rr(g,x,216,292,132,18); g.stroke();
+      g.fillStyle = s[3]; rr(g,x+24,240,12,12,4); g.fill();
+      g.fillStyle = "#6b7280"; g.font = "600 16px "+F; g.fillText(s[0],x+48,252);
+      g.fillStyle = "#14161c"; g.font = "800 40px "+F; g.fillText(s[1],x+24,306);
+      g.fillStyle = "#059669"; g.font = "700 16px "+F; g.fillText("▲ "+s[2],x+24,334);
+    });
+
+    // Chart card
+    g.fillStyle = "#ffffff"; rr(g,300,380,604,348,18); g.fill();
+    g.strokeStyle = "#e6e9f0"; rr(g,300,380,604,348,18); g.stroke();
+    g.fillStyle = "#14161c"; g.font = "700 21px "+F; g.fillText("Traffic this week",330,426);
+    g.fillStyle = "#6b7280"; g.font = "500 16px "+F; g.fillText("Sessions per day",330,452);
+    var bars = [0.42,0.58,0.5,0.72,0.64,0.88,1];
+    var days = ["M","T","W","T","F","S","S"];
+    bars.forEach(function(v,i){
+      var bw = 52, x = 344 + i*78, bh = 196*v, y = 668-bh;
+      g.fillStyle = i===6 ? "#f5b83d" : "#3a4152"; rr(g,x,y,bw,bh,10); g.fill();
+      g.fillStyle = "#9aa1b1"; g.font = "600 15px "+F; g.fillText(days[i],x+20,696);
+    });
+
+    // Activity card
+    g.fillStyle = "#ffffff"; rr(g,932,380,312,348,18); g.fill();
+    g.strokeStyle = "#e6e9f0"; rr(g,932,380,312,348,18); g.stroke();
+    g.fillStyle = "#14161c"; g.font = "700 21px "+F; g.fillText("Latest activity",960,426);
+    var acts = [
+      ["#34d399","v2.4.0 deployed","2 min ago"],
+      ["#38bdf8","New signup spike","+412 today"],
+      ["#fbbf24","Build cache warmed","18 min ago"],
+      ["#f472b6","Design review done","1 hr ago"],
+      ["#a78bfa","API keys rotated","3 hrs ago"]
+    ];
+    acts.forEach(function(a,i){
+      var y = 478 + i*52;
+      g.fillStyle = a[0]; g.beginPath(); g.arc(972,y-6,7,0,Math.PI*2); g.fill();
+      g.fillStyle = "#23262f"; g.font = "600 17px "+F; g.fillText(a[1],992,y);
+      g.fillStyle = "#9aa1b1"; g.font = "500 14.5px "+F; g.fillText(a[2],992,y+21);
+    });
+    return c;
+  }
+
+  /* ---------- Rendering ---------- */
+  function bgFill(w,h){
+    var bg = state.bg;
+    if(bg.color) return bg.color;
+    var rad = (bg.angle||135) * Math.PI/180;
+    var dx = Math.cos(rad), dy = Math.sin(rad);
+    var len = Math.abs(w*dx) + Math.abs(h*dy);
+    var cx = w/2, cy = h/2;
+    var grad = ctx.createLinearGradient(cx-dx*len/2, cy-dy*len/2, cx+dx*len/2, cy+dy*len/2);
+    var n = bg.colors.length;
+    bg.colors.forEach(function(col,i){ grad.addColorStop(n===1?0:i/(n-1), col); });
+    return grad;
+  }
+
+  function render(){
+    var src = state.source;
+    if(!src) return;
+    var sw = src.naturalWidth || src.width;
+    var sh = src.naturalHeight || src.height;
+
+    var outW, outH, drawW, drawH;
+    var padFrac = state.padding/100;
+
+    if(state.aspect === "auto"){
+      var scale = Math.min(1, 1800/Math.max(sw,sh));
+      drawW = Math.round(sw*scale); drawH = Math.round(sh*scale);
+      var pad = Math.round(padFrac * Math.min(drawW,drawH) * 1.6);
+      outW = drawW + pad*2; outH = drawH + pad*2;
+    } else {
+      var dims = {"16:9":[1920,1080],"4:5":[1600,2000],"1:1":[1600,1600]}[state.aspect];
+      outW = dims[0]; outH = dims[1];
+      var pad2 = Math.round(padFrac * Math.min(outW,outH) * 1.6);
+      var availW = outW - pad2*2, availH = outH - pad2*2;
+      var fit = Math.min(availW/sw, availH/sh);
+      drawW = Math.round(sw*fit); drawH = Math.round(sh*fit);
+    }
+
+    canvas.width = outW; canvas.height = outH;
+
+    ctx.fillStyle = bgFill(outW,outH);
+    ctx.fillRect(0,0,outW,outH);
+
+    var x = Math.round((outW-drawW)/2), y = Math.round((outH-drawH)/2);
+    var radius = state.radius * Math.max(0.45, Math.min(1.6, drawW/1200));
+    radius = Math.min(radius, drawW/2, drawH/2);
+
+    if(state.shadow > 0){
+      ctx.save();
+      ctx.shadowColor = "rgba(8,8,24," + (0.14 + state.shadow/100*0.34).toFixed(3) + ")";
+      ctx.shadowBlur = state.shadow * 1.15 * Math.max(0.5, outW/1600);
+      ctx.shadowOffsetY = state.shadow * 0.34 * Math.max(0.5, outW/1600);
+      ctx.fillStyle = "#101018";
+      rr(ctx,x,y,drawW,drawH,radius); ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    rr(ctx,x,y,drawW,drawH,radius); ctx.clip();
+    ctx.drawImage(src,x,y,drawW,drawH);
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = Math.max(1,outW/1400);
+    rr(ctx,x+0.5,y+0.5,drawW-1,drawH-1,radius); ctx.stroke();
+    ctx.restore();
+
+    document.getElementById("exportSize").textContent = outW + " × " + outH + " px";
+    document.getElementById("imgName").textContent = state.sourceName;
+  }
+
+  /* ---------- Background swatches ---------- */
+  function buildSwatches(){
+    var gWrap = document.getElementById("gradientSwatches");
+    var sWrap = document.getElementById("solidSwatches");
+    gWrap.innerHTML = ""; sWrap.innerHTML = "";
+
+    GRADIENTS.forEach(function(bg){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "swatch";
+      b.style.background = "linear-gradient(135deg," + bg.colors.join(",") + ")";
+      b.setAttribute("aria-label", bg.name + " gradient");
+      b.setAttribute("aria-pressed", state.bg.id===bg.id ? "true" : "false");
+      b.innerHTML = '<span class="tick" aria-hidden="true">✓</span>';
+      b.addEventListener("click", function(){ selectBg(bg); });
+      gWrap.appendChild(b);
+    });
+
+    SOLIDS.forEach(function(bg){
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "swatch";
+      b.style.background = bg.color;
+      b.setAttribute("aria-label", bg.name + " solid");
+      b.setAttribute("aria-pressed", state.bg.id===bg.id ? "true" : "false");
+      b.innerHTML = '<span class="tick" aria-hidden="true">✓</span>';
+      b.addEventListener("click", function(){ selectBg(bg); });
+      sWrap.appendChild(b);
+    });
+
+    var custom = document.createElement("button");
+    custom.type = "button"; custom.className = "swatch custom";
+    if(state.bg.id === "custom") custom.style.background = state.customColor;
+    custom.setAttribute("aria-label", "Custom colour");
+    custom.setAttribute("aria-pressed", state.bg.id==="custom" ? "true" : "false");
+    custom.innerHTML = '<span class="plus" aria-hidden="true">+</span><span class="tick" aria-hidden="true">✓</span>';
+    custom.addEventListener("click", function(){
+      document.getElementById("customColor").click();
+    });
+    sWrap.appendChild(custom);
+  }
+
+  function selectBg(bg){
+    state.bg = bg;
+    document.getElementById("bgName").textContent = bg.name;
+    buildSwatches();
+    render();
+  }
+
+  document.getElementById("customColor").addEventListener("input", function(e){
+    state.customColor = e.target.value;
+    selectBg({id:"custom", name:"Custom " + e.target.value.toUpperCase(), color:e.target.value});
+  });
+
+  /* ---------- Sliders ---------- */
+  function bindSlider(id, outId, key, suffix){
+    var el = document.getElementById(id), out = document.getElementById(outId);
+    el.addEventListener("input", function(){
+      state[key] = Number(el.value);
+      out.textContent = el.value + suffix;
+      render();
+    });
+  }
+  bindSlider("padding","paddingOut","padding","%");
+  bindSlider("radius","radiusOut","radius","");
+  bindSlider("shadow","shadowOut","shadow","");
+
+  /* ---------- Aspect ---------- */
+  var aspectBtns = document.querySelectorAll("#aspectGrid .aspect");
+  aspectBtns.forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.aspect = btn.getAttribute("data-aspect");
+      aspectBtns.forEach(function(b){ b.setAttribute("aria-pressed", b===btn ? "true" : "false"); });
+      render();
+    });
+  });
+
+  /* ---------- Image intake ---------- */
+  var fileInput = document.getElementById("fileInput");
+  document.getElementById("uploadBtn").addEventListener("click", function(){ fileInput.click(); });
+  fileInput.addEventListener("change", function(){
+    if(fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+    fileInput.value = "";
+  });
+
+  document.getElementById("sampleBtn").addEventListener("click", function(){
+    state.source = makeSample();
+    state.sourceName = "Sample dashboard";
+    render();
+    toast("Sample loaded — try the backgrounds");
+  });
+
+  function loadFile(file){
+    if(!file || !/^image\//.test(file.type)){
+      toast("That file isn't an image");
+      return;
+    }
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function(){
+      state.source = img;
+      state.sourceName = file.name || "Pasted image";
+      render();
+      toast("Screenshot loaded");
+    };
+    img.onerror = function(){
+      URL.revokeObjectURL(url);
+      toast("Couldn't read that image — try another");
+    };
+    img.src = url;
+  }
+
+  document.addEventListener("paste", function(e){
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    for(var i=0;i<items.length;i++){
+      if(/^image\//.test(items[i].type)){
+        var f = items[i].getAsFile();
+        if(f){ loadFile(f); e.preventDefault(); }
+        return;
+      }
+    }
+  });
+
+  ["dragenter","dragover"].forEach(function(ev){
+    stage.addEventListener(ev, function(e){ e.preventDefault(); stage.classList.add("dragging"); });
+  });
+  ["dragleave","drop"].forEach(function(ev){
+    stage.addEventListener(ev, function(e){ e.preventDefault(); stage.classList.remove("dragging"); });
+  });
+  stage.addEventListener("drop", function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) loadFile(f);
+  });
+  // Keep a stray drop elsewhere from navigating away.
+  document.addEventListener("dragover", function(e){ e.preventDefault(); });
+  document.addEventListener("drop", function(e){ e.preventDefault(); });
+
+  /* ---------- Download ---------- */
+  document.getElementById("downloadBtn").addEventListener("click", function(){
+    render(); // ensure the canvas matches the current controls
+    var done = function(blob){
+      if(!blob){ toast("Export failed — try again"); return; }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "screenshot-beautified.png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+      toast("PNG downloaded (" + canvas.width + " × " + canvas.height + ")");
+    };
+    if(canvas.toBlob) canvas.toBlob(done, "image/png");
+    else {
+      // Very old browser fallback.
+      var a = document.createElement("a");
+      a.href = canvas.toDataURL("image/png");
+      a.download = "screenshot-beautified.png";
+      document.body.appendChild(a); a.click(); a.remove();
+      toast("PNG downloaded");
+    }
+  });
+
+  /* ---------- Init ---------- */
+  state.source = makeSample();
+  buildSwatches();
+  render();
+  // Re-draw the sample once the display font arrives so its text is crisp.
+  if(document.fonts && document.fonts.ready){
+    document.fonts.ready.then(function(){
+      if(state.sourceName === "Sample dashboard"){
+        state.source = makeSample();
+        render();
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>
