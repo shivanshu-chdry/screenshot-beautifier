@@ -15,8 +15,6 @@ and nothing is uploaded.
 
 ![Screenshot Beautifier demo](assets/demo.png)
 
-**Made by Shivanshu** · [🌐 Live Demo](https://screenshot-beautifier-five.vercel.app)
-
 </div>
 
 > [!NOTE]
